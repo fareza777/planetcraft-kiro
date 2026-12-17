@@ -30,6 +30,7 @@ Reg="*res://scripts/autoload/registry.gd"
 Game="*res://scripts/autoload/game.gd"
 Iap="*res://scripts/autoload/iap.gd"
 Ads="*res://scripts/autoload/ads.gd"
+CG="*res://scripts/autoload/cg.gd"
 
 [display]
 

@@ -116,15 +116,27 @@ func _process(dt: float) -> void:
 					print("[AUTOTEST] info target=%s sel=%s pos=%s proc=%s" % [p.target, p.inv.slots[p.selected], p.global_position, p.is_processing()])
 				p.inv.add("basalt", 8)
 				p.inv.add("ferrite_chunk", 4)
-				var fab := {}
-				for r in Reg.recipes:
-					if r.out == "fabricator":
-						fab = r
-				check(p.inv.craft(fab), "craft fabricator by hand")
-				root.open_inventory()
+				root.open_inventory(1)
 				_next()
 		8:
-			if t > 1.0:
+			if t > 0.6 and not _mark.has("craft_tested"):
+				_mark["craft_tested"] = true
+				shot("02_craft.png")
+				var vp_h := get_viewport().get_visible_rect().size.y
+				var cb_rect: Rect2 = root.inv_screen._rd_craft.get_global_rect()
+				check(cb_rect.end.y <= vp_h and cb_rect.size.y >= 40.0, "CRAFT button fits on-screen (y=%.0f..%.0f / %.0f)" % [cb_rect.position.y, cb_rect.end.y, vp_h])
+				# Select Fabricator recipe and craft via the UI button handler
+				var fab_idx := -1
+				for ri in Reg.recipes.size():
+					if Reg.recipes[ri].out == "fabricator":
+						fab_idx = ri
+						break
+				if fab_idx >= 0:
+					root.inv_screen._select_recipe(fab_idx)
+					root.inv_screen._craft(1)
+				check(p.inv.count("fabricator") >= 1, "craft fabricator via CRAFT UI")
+				root.inv_screen._set_tab(0, true)
+			if t > 1.2:
 				shot("02_inventory.png")
 				root.inv_screen._on_close()
 				p.pitch = 0.05

@@ -47,6 +47,11 @@ var _perf_t := 0.0
 var _fps_frames := 0
 var _fps_time := 0.0
 var _mouse_captured := false
+## Web builds are single-threaded, so the boot streams a small radius first and grows it
+## once the player is in the game. Loading the full radius up front takes minutes there.
+var _boot_radius := 0
+var _full_radius := 6
+var _grow_t := -1.0
 var _dead_t := -1.0
 var _travel_t := -1.0
 var _travel_to := ""
@@ -84,7 +89,9 @@ func start(pid: String, start_mode: String) -> void:
 	add_child(fx)
 	fx.setup_ambient(planet)
 	world = VoxelWorld.new()
-	world.radius = int(Game.settings.render_distance)
+	_full_radius = int(Game.settings.render_distance)
+	_boot_radius = mini(_full_radius, 1) if OS.has_feature("web") else _full_radius
+	world.radius = _boot_radius
 	add_child(world)
 	world.setup(planet, Game.world_seed, mods)
 	world.block_changed.connect(_on_block_changed)
@@ -212,13 +219,14 @@ func _load_player() -> void:
 func _find_spawn() -> Vector3:
 	var g := world.gen
 	var sea: int = planet.get("sea_level", 0)
+	var cache := {}
 	if planet.get("type", "terrain") != "terrain":
 		for r in range(0, 200, 6):
 			for k in 10:
 				var a := k * TAU / 10.0
 				var x := int(cos(a) * r) + 8
 				var z := int(sin(a) * r) + 8
-				var b := g.generate_chunk(x >> 4, z >> 4, {})
+				var b := _spawn_chunk(g, x >> 4, z >> 4, cache)
 				var lx := x - (x >> 4) * 16
 				var lz := z - (z >> 4) * 16
 				for y in range(110, 20, -1):
@@ -233,15 +241,26 @@ func _find_spawn() -> Vector3:
 			var h := g.surface_height(x, z)
 			if h > sea + 2 and h < 90:
 				var flat := absi(g.surface_height(x + 3, z) - h) + absi(g.surface_height(x, z + 3) - h)
-				if flat <= 2 and _solid_ground(g, x, z, h):
+				if flat <= 2 and _solid_ground(g, x, z, h, cache):
 					return Vector3(x + 0.5, h + 1.05, z + 0.5)
 	return Vector3(8.5, 80, 8.5)
 
 
-func _solid_ground(g: VoxelWorld.Gen, x: int, z: int, h: int) -> bool:
+## Chunk data for the spawn scan, generated once per column: the scan asks for the
+## same columns over and over, and a full chunk costs ~20 ms on the web build.
+func _spawn_chunk(g: VoxelWorld.Gen, cx: int, cz: int, cache: Dictionary) -> PackedByteArray:
+	var key := Vector2i(cx, cz)
+	if cache.has(key):
+		return cache[key]
+	var b := g.generate_chunk(cx, cz, {})
+	cache[key] = b
+	return b
+
+
+func _solid_ground(g: VoxelWorld.Gen, x: int, z: int, h: int, cache: Dictionary) -> bool:
 	var cx := x >> 4
 	var cz := z >> 4
-	var b := g.generate_chunk(cx, cz, {})
+	var b := _spawn_chunk(g, cx, cz, cache)
 	for dz in range(-2, 3):
 		for dx in range(-2, 3):
 			var lx := (x + dx) - cx * 16
@@ -367,7 +386,7 @@ func _apply_settings() -> void:
 	var rd := int(Game.settings.render_distance)
 	var lod_on: bool = Game.settings.get("far_lod", true)
 	player.cam.far = maxf(rd * 16.0 + 32.0, 260.0 if lod_on else 120.0)
-	if rd != world.radius:
+	if rd != world.radius and _grow_t < 0.0 and not loading.visible:
 		world.radius = rd
 		world._center = Vector2i(1 << 30, 1 << 30)
 		sky.set_view_distance(rd * 16.0)
@@ -391,11 +410,14 @@ func _process(dt: float) -> void:
 	if loading.visible:
 		var r := world.loaded_ratio()
 		_loading_lbl.text = "%s %s...  %d%%\n\n%s" % ["Landing on" if mode == "arrive" else "Descending to", planet.name, int(r * 100), planet.desc]
-		if r >= 0.6 and not player.frozen:
+		var need := 0.5 if _boot_radius < _full_radius else 0.6
+		if r >= need and not player.frozen:
 			loading.visible = false
 			sfx.loop("ambient", true, -20.0, 1.0, 1.0)
 			_on_arrived()
 		return
+	if _grow_t >= 0.0:
+		_update_grow(dt)
 	_perf_t += dt
 	if _perf_t >= 5.0:
 		_perf_t = 0.0
@@ -466,7 +488,7 @@ func _slow_update() -> void:
 
 func _check_unlocks_and_hints() -> void:
 	# Station & recipe unlock toasts
-	var near_st := machines.stations_near(player.global_position, 5.5)
+	var near_st := machines.stations_near(player.global_position, 8.0)
 	for st in near_st:
 		if not _seen_stations.has(st):
 			_seen_stations[st] = true
@@ -895,6 +917,30 @@ func _on_arrived() -> void:
 	var cq := quests.current()
 	if mode == "new" and cq.has("story"):
 		hud.story(cq.get("speaker", "ECHO"), cq.story)
+	if _boot_radius < _full_radius:
+		_grow_t = 3.0   # stream the rest of the radius once the player is standing in the world
+	CG.loading_stop()
+	CG.gameplay_start()
+
+
+## Grows the streaming radius a step at a time so the first frames stay responsive.
+func _update_grow(dt: float) -> void:
+	_grow_t -= dt
+	if _grow_t > 0.0:
+		return
+	if world.pending_work() > 6:
+		_grow_t = 1.5
+		return
+	world.radius = mini(world.radius + 1, _full_radius)
+	world._center = Vector2i(1 << 30, 1 << 30)   # force a want-list rebuild for the new radius
+	sky.set_view_distance(world.radius * 16.0)
+	player.cam.far = maxf(world.radius * 16.0 + 32.0, 120.0)
+	if far_lod != null:
+		far_lod._last_center = Vector2i(1 << 30, 1 << 30)
+	if world.radius >= _full_radius:
+		_grow_t = -1.0
+	else:
+		_grow_t = 1.0
 
 
 # ------------------------------------------------------------------ events
@@ -1061,6 +1107,10 @@ func _on_use() -> void:
 			hud.toast("Conveyor rotated → " + facing, TF.CYAN)
 			sfx.play("ui", -6.0)
 			return
+		var st_name: String = Reg.block_def(id).get("station", "")
+		if st_name in ["fabricator", "assembler"]:
+			open_inventory(1, st_name)
+			return
 		if machines.is_interactive(id):
 			_open_machine(player.target.pos, id)
 			return
@@ -1193,13 +1243,16 @@ func _on_touch_button(n: String) -> void:
 			open_map()
 
 
-func open_inventory() -> void:
+func open_inventory(tab := -1, extra_station := "") -> void:
 	if pause_menu.visible or machine_panel.visible:
 		return
 	touch.reset()
 	touch.enabled = false
 	_release_mouse()
-	inv_screen.open(player, machines.stations_near(player.global_position, 5.5), quests, evolution)
+	var near_st := machines.stations_near(player.global_position, 8.0)
+	if extra_station != "" and not near_st.has(extra_station):
+		near_st.append(extra_station)
+	inv_screen.open(player, near_st, quests, evolution, tab)
 	player.set_process(false)
 	sfx.play("ui")
 

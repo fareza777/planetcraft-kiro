@@ -8,9 +8,15 @@ var _t := 0.0
 
 
 static func attach(scroll: ScrollContainer) -> void:
-	scroll.scroll_deadzone = 12
+	scroll.scroll_deadzone = 20
 	var ts := TouchScroll.new()
 	scroll.add_child(ts, false, Node.INTERNAL_MODE_FRONT)
+
+
+func _ready() -> void:
+	var p := get_parent()
+	if p is Control:
+		_pass(p)
 
 
 func _process(dt: float) -> void:

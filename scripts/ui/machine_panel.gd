@@ -121,9 +121,21 @@ func _storage_ui() -> void:
 		grid.add_child(b)
 	var row := HBoxContainer.new()
 	_body.add_child(row)
+	if kind == "smelter" or kind == "refinery":
+		var cb := TF.button("Open Crafting", _open_craft, 220)
+		cb.add_theme_stylebox_override("normal", TF.box(Color(0.15, 0.4, 0.3, 0.95), TF.GREEN, 12, 2, 14))
+		cb.add_theme_stylebox_override("hover", TF.box(Color(0.2, 0.5, 0.38, 0.95), TF.GREEN, 12, 2, 14))
+		row.add_child(cb)
 	row.add_child(TF.button("Take All", _take_all, 200))
 	if kind == "smelter" or kind == "crate":
 		row.add_child(TF.button("Deposit Ore" if kind == "smelter" else "Deposit All", _deposit, 220))
+
+
+func _open_craft() -> void:
+	visible = false
+	closed.emit()
+	if root != null and root.has_method("open_inventory"):
+		root.open_inventory(1, kind)
 
 
 func _take_all() -> void:

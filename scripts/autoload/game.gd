@@ -39,6 +39,18 @@ func apply_render_scale() -> void:
 	vp.scaling_3d_scale = clampf(float(settings.render_scale), 0.4, 1.0)
 
 
+## Web builds ship single-threaded, so chunk generation and meshing run on the main
+## thread. A small streaming radius keeps the first load short and the frame rate usable.
+func _apply_platform_defaults() -> void:
+	if OS.has_feature("web"):
+		settings.render_distance = 3
+		settings.glow = false
+		settings.render_scale = 0.6
+		settings.clouds = false
+		settings.far_lod = false
+		settings.color_grading = false
+
+
 func load_settings() -> void:
 	var cf := ConfigFile.new()
 	if cf.load(SETTINGS_PATH) != OK:
@@ -46,9 +58,12 @@ func load_settings() -> void:
 			settings.render_distance = 5
 			settings.glow = false
 			settings.render_scale = 0.6
+		_apply_platform_defaults()
 		return
 	for k in settings:
 		settings[k] = cf.get_value("settings", k, settings[k])
+	if OS.has_feature("web"):
+		settings.render_distance = mini(int(settings.render_distance), 4)
 
 
 func reset_settings() -> void:
@@ -59,6 +74,7 @@ func reset_settings() -> void:
 		settings.render_distance = 5
 		settings.glow = false
 		settings.render_scale = 0.6
+	_apply_platform_defaults()
 	save_settings()
 	apply_render_scale()
 	apply_audio()
@@ -425,5 +441,7 @@ func run_self_tests() -> Array:
 	out.append([mach.is_machine_powered(Vector3i(2, 10, 0)) and mach.cable_networks >= 1, "wired cable network powers connected machines"])
 	var dir_lbl := mach.rotate_conveyor(Vector3i(3, 10, 0))
 	out.append([dir_lbl == "East", "conveyor rotation updates facing direction"])
+	mach.on_block_changed(Vector3i(0, 10, 0), 0, Reg.block("fabricator"))
+	out.append([mach.stations_near(Vector3(6.5, 10.0, 0.0), 8.0).has("fabricator"), "fabricator station detected within 8 blocks"])
 	mach.free()
 	return out

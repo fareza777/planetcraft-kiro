@@ -42,6 +42,7 @@ var _rd_craft: Button
 var _rd_craft5: Button
 var _rd_pin: Button
 var _rd_station: Label
+var _rd_hint: Label
 var _suit_box: VBoxContainer
 var _quest_box: VBoxContainer
 var _tech_box: VBoxContainer
@@ -66,7 +67,7 @@ func _ready() -> void:
 	bar.add_theme_constant_override("separation", 8)
 	outer.add_child(bar)
 	for i in 5:
-		var names := ["INVENTORY", "FABRICATE", "TECH TREE", "SUIT", "JOURNAL"]
+		var names := ["INVENTORY", "CRAFT", "TECH TREE", "SUIT", "JOURNAL"]
 		var b := _tab_button(names[i])
 		b.custom_minimum_size = Vector2(132, 52)
 		b.pressed.connect(_set_tab.bind(i))
@@ -137,7 +138,7 @@ func _build_inventory() -> Control:
 	v.add_theme_constant_override("separation", 10)
 	card.add_child(v)
 	_detail_icon = TextureRect.new()
-	_detail_icon.custom_minimum_size = Vector2(112, 112)
+	_detail_icon.custom_minimum_size = Vector2(84, 84)
 	_detail_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_detail_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_detail_icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -161,6 +162,12 @@ func _build_inventory() -> Control:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		v.add_child(b)
 	_btn_drop.add_theme_color_override("font_color", TF.RED)
+	var go_craft := TF.button("Craft Items →", func() -> void: _set_tab(1), 200)
+	go_craft.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	go_craft.custom_minimum_size.y = 48
+	go_craft.add_theme_stylebox_override("normal", TF.box(Color(0.12, 0.34, 0.28, 0.95), TF.GREEN, 10, 2, 10))
+	go_craft.add_theme_stylebox_override("hover", TF.box(Color(0.16, 0.44, 0.36, 0.95), TF.GREEN, 10, 2, 10))
+	v.add_child(go_craft)
 	return h
 
 
@@ -361,38 +368,65 @@ func _build_fabricate() -> Control:
 		_rows.append(_make_row(i, Reg.recipes[i]))
 	var card := _card()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	h.add_child(card)
 	var d := VBoxContainer.new()
-	d.add_theme_constant_override("separation", 10)
+	d.add_theme_constant_override("separation", 8)
+	d.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	card.add_child(d)
+	# Compact side-by-side header so the CRAFT bar is never pushed off-screen on 720p phones
+	var hdr := HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 12)
+	d.add_child(hdr)
 	_rd_icon = TextureRect.new()
-	_rd_icon.custom_minimum_size = Vector2(96, 96)
+	_rd_icon.custom_minimum_size = Vector2(64, 64)
 	_rd_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_rd_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_rd_icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	_rd_icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	d.add_child(_rd_icon)
-	_rd_name = TF.label("Select a recipe", 22)
-	_rd_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_rd_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hdr.add_child(_rd_icon)
+	var hdr_v := VBoxContainer.new()
+	hdr_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr_v.add_theme_constant_override("separation", 2)
+	hdr.add_child(hdr_v)
+	_rd_name = TF.label("Select a recipe", 20)
 	_rd_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	d.add_child(_rd_name)
-	_rd_station = TF.label("", 15, TF.AMBER)
-	_rd_station.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	d.add_child(_rd_station)
-	_rd_desc = TF.label("", 15, TF.DIM)
+	hdr_v.add_child(_rd_name)
+	_rd_station = TF.label("", 14, TF.AMBER)
+	_rd_station.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hdr_v.add_child(_rd_station)
+	# Scrollable middle (description + ingredients) so long ingredient lists never clip the CRAFT button
+	var dscroll := ScrollContainer.new()
+	TouchScroll.attach(dscroll)
+	dscroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	dscroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dscroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	d.add_child(dscroll)
+	var dmid := VBoxContainer.new()
+	dmid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dmid.add_theme_constant_override("separation", 6)
+	dscroll.add_child(dmid)
+	_rd_desc = TF.label("", 14, TF.DIM)
 	_rd_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	d.add_child(_rd_desc)
+	dmid.add_child(_rd_desc)
 	_rd_ing = VBoxContainer.new()
-	_rd_ing.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	d.add_child(_rd_ing)
+	_rd_ing.add_theme_constant_override("separation", 4)
+	dmid.add_child(_rd_ing)
+	_rd_hint = TF.label("", 14, TF.AMBER)
+	_rd_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	d.add_child(_rd_hint)
 	var cr := HBoxContainer.new()
+	cr.add_theme_constant_override("separation", 6)
 	d.add_child(cr)
-	_rd_craft = TF.button("CRAFT", _craft.bind(1), 130)
-	_rd_craft5 = TF.button("×5", _craft.bind(5), 70)
-	_rd_pin = TF.button("PIN HUD", _toggle_pin, 108)
+	_rd_craft = TF.button("CRAFT", _craft.bind(1), 120)
+	_rd_craft.custom_minimum_size.y = 52
+	_rd_craft5 = TF.button("×5", _craft.bind(5), 64)
+	_rd_craft5.custom_minimum_size.y = 52
+	_rd_pin = TF.button("PIN", _toggle_pin, 82)
+	_rd_pin.custom_minimum_size.y = 52
 	_rd_craft.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_rd_craft.add_theme_stylebox_override("normal", TF.box(Color(0.15, 0.4, 0.3, 0.95), TF.GREEN, 12, 2, 14))
-	_rd_craft.add_theme_stylebox_override("hover", TF.box(Color(0.2, 0.5, 0.38, 0.95), TF.GREEN, 12, 2, 14))
+	_rd_craft.add_theme_stylebox_override("normal", TF.box(Color(0.15, 0.45, 0.32, 0.98), TF.GREEN, 12, 2, 10))
+	_rd_craft.add_theme_stylebox_override("hover", TF.box(Color(0.2, 0.55, 0.4, 0.98), TF.GREEN, 12, 2, 10))
 	cr.add_child(_rd_craft)
 	cr.add_child(_rd_craft5)
 	cr.add_child(_rd_pin)
@@ -403,7 +437,7 @@ func _make_row(i: int, r: Dictionary) -> Dictionary:
 	var b := Button.new()
 	b.focus_mode = Control.FOCUS_NONE
 	b.custom_minimum_size = Vector2(0, 58)
-	b.toggle_mode = true
+	b.toggle_mode = false
 	b.pressed.connect(_select_recipe.bind(i))
 	_list.add_child(b)
 	var h := HBoxContainer.new()
@@ -411,10 +445,11 @@ func _make_row(i: int, r: Dictionary) -> Dictionary:
 	h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	h.offset_left = 8
 	h.offset_right = -8
+	h.add_theme_constant_override("separation", 8)
 	b.add_child(h)
 	var ic := TextureRect.new()
 	ic.texture = Reg.icon(r.out)
-	ic.custom_minimum_size = Vector2(44, 44)
+	ic.custom_minimum_size = Vector2(42, 42)
 	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	ic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -422,16 +457,31 @@ func _make_row(i: int, r: Dictionary) -> Dictionary:
 	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(ic)
 	var n := int(r.get("n", 1))
-	var nm := TF.label(Reg.item_label(r.out) + (" ×%d" % n if n > 1 else ""), 18)
+	var nm := TF.label(Reg.item_label(r.out) + (" ×%d" % n if n > 1 else ""), 17)
 	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	nm.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	h.add_child(nm)
-	var st := TF.label("", 14, TF.DIM)
+	var st := TF.label("", 13, TF.DIM)
 	st.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	st.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	h.add_child(st)
-	return {"r": r, "btn": b, "name": nm, "state": st, "cat": _category(r), "can": false, "ok": false}
+	# One-tap CRAFT button directly on READY rows so touch players can craft immediately
+	var cb := Button.new()
+	cb.text = "CRAFT"
+	cb.focus_mode = Control.FOCUS_NONE
+	cb.custom_minimum_size = Vector2(88, 40)
+	cb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	cb.add_theme_font_size_override("font_size", 15)
+	cb.add_theme_stylebox_override("normal", TF.box(Color(0.14, 0.48, 0.32, 0.98), TF.GREEN, 8, 2, 6))
+	cb.add_theme_stylebox_override("hover", TF.box(Color(0.2, 0.6, 0.4, 0.98), TF.GREEN, 8, 2, 6))
+	cb.add_theme_stylebox_override("pressed", TF.box(Color(0.25, 0.72, 0.48, 1.0), Color.WHITE, 8, 2, 6))
+	cb.visible = false
+	cb.pressed.connect(func() -> void:
+		_select_recipe(i)
+		_craft(1))
+	h.add_child(cb)
+	return {"r": r, "btn": b, "name": nm, "state": st, "craft_btn": cb, "cat": _category(r), "can": false, "ok": false}
 
 
 func _station_ok(r: Dictionary) -> bool:
@@ -441,26 +491,47 @@ func _station_ok(r: Dictionary) -> bool:
 
 func _refresh_recipes() -> void:
 	var order := []
+	var ready_cnt := 0
+	var first_visible := -1
+	var first_ready := -1
 	for i in _rows.size():
 		var row: Dictionary = _rows[i]
 		var r: Dictionary = row.r
 		row.ok = _station_ok(r)
 		row.can = row.ok and player.inv.can_craft(r)
+		if row.can:
+			ready_cnt += 1
 		var show: bool = _cat == "all" or (_cat == "ready" and row.can) or row.cat == _cat
 		row.btn.visible = show
 		row.name.add_theme_color_override("font_color", TF.TEXT if row.ok else TF.DIM)
-		row.state.text = "READY" if row.can else ("" if row.ok else "needs " + Reg.item_label(r.get("station", "hand")))
-		row.state.add_theme_color_override("font_color", TF.GREEN if row.can else TF.AMBER)
-		var border := TF.GREEN if row.can else (TF.LINE if row.ok else Color(1, 1, 1, 0.06))
-		var bg := Color(0.07, 0.09, 0.17, 0.92) if row.ok else Color(0.04, 0.04, 0.08, 0.8)
-		row.btn.add_theme_stylebox_override("normal", TF.box(bg, border, 10, 1, 6))
-		row.btn.add_theme_stylebox_override("hover", TF.box(bg.lightened(0.06), TF.CYAN, 10, 1, 6))
+		row.craft_btn.visible = row.can
+		row.state.visible = not row.can
+		row.state.text = "" if row.ok else "needs " + Reg.item_label(r.get("station", "hand"))
+		row.state.add_theme_color_override("font_color", TF.AMBER)
+		var is_sel := i == _sel_recipe
+		var border := TF.AMBER if is_sel else (TF.GREEN if row.can else (TF.LINE if row.ok else Color(1, 1, 1, 0.06)))
+		var bg := Color(0.12, 0.28, 0.4, 0.98) if is_sel else (Color(0.07, 0.09, 0.17, 0.92) if row.ok else Color(0.04, 0.04, 0.08, 0.8))
+		row.btn.add_theme_stylebox_override("normal", TF.box(bg, border, 10, 2 if is_sel else 1, 6))
+		row.btn.add_theme_stylebox_override("hover", TF.box(bg.lightened(0.06), TF.CYAN, 10, 2 if is_sel else 1, 6))
 		row.btn.add_theme_stylebox_override("pressed", TF.box(Color(0.12, 0.3, 0.42, 0.98), TF.AMBER, 10, 2, 6))
-		row.btn.set_pressed_no_signal(i == _sel_recipe)
 		order.append([0 if row.can else (1 if row.ok else 2), i])
 	order.sort()
 	for k in order.size():
-		_list.move_child(_rows[order[k][1]].btn, k)
+		var idx: int = order[k][1]
+		_list.move_child(_rows[idx].btn, k)
+		if _rows[idx].btn.visible:
+			if first_visible < 0:
+				first_visible = idx
+			if _rows[idx].can and first_ready < 0:
+				first_ready = idx
+	if _tabs.size() > 1:
+		_tabs[1].text = ("CRAFT (%d)" % ready_cnt) if ready_cnt > 0 else "CRAFT"
+	# Auto-select the first ready (or first visible) recipe so the CRAFT panel is never blank
+	if _sel_recipe < 0 or (_sel_recipe < _rows.size() and not _rows[_sel_recipe].btn.visible):
+		_sel_recipe = first_ready if first_ready >= 0 else first_visible
+		if _sel_recipe >= 0:
+			var srow: Dictionary = _rows[_sel_recipe]
+			srow.btn.add_theme_stylebox_override("normal", TF.box(Color(0.12, 0.28, 0.4, 0.98), TF.AMBER, 10, 2, 6))
 	for c in _cat_btns:
 		_cat_btns[c].set_pressed_no_signal(c == _cat)
 	_update_recipe_detail()
@@ -476,7 +547,11 @@ func _select_recipe(i: int) -> void:
 	if player.sfx != null:
 		player.sfx.play("ui", -8.0)
 	for k in _rows.size():
-		_rows[k].btn.set_pressed_no_signal(k == i)
+		var row: Dictionary = _rows[k]
+		var is_sel := k == i
+		var border := TF.AMBER if is_sel else (TF.GREEN if row.can else (TF.LINE if row.ok else Color(1, 1, 1, 0.06)))
+		var bg := Color(0.12, 0.28, 0.4, 0.98) if is_sel else (Color(0.07, 0.09, 0.17, 0.92) if row.ok else Color(0.04, 0.04, 0.08, 0.8))
+		row.btn.add_theme_stylebox_override("normal", TF.box(bg, border, 10, 2 if is_sel else 1, 6))
 	UiAnim.pop_in(_rd_icon, 0.0, 0.7)
 	_update_recipe_detail()
 
@@ -486,13 +561,14 @@ func _update_recipe_detail() -> void:
 		c.queue_free()
 	if _sel_recipe < 0:
 		_rd_icon.texture = null
-		_rd_name.text = "Select a recipe"
+		_rd_name.text = "No recipes in filter"
 		_rd_station.text = ""
-		_rd_desc.text = "Recipes that need a station (Fabricator, Smelter, Assembler, Refinery) unlock when you stand within 5 blocks of it."
+		_rd_desc.text = "Switch to 'All' to view all recipes. Stand near a Fabricator, Smelter, Assembler or Refinery (or tap USE on it) to unlock its recipes."
+		_rd_hint.text = ""
 		_rd_craft.disabled = true
 		_rd_craft5.disabled = true
 		_rd_pin.disabled = true
-		_rd_pin.text = "PIN HUD"
+		_rd_pin.text = "PIN"
 		return
 	var r: Dictionary = Reg.recipes[_sel_recipe]
 	var it := Reg.item(r.out)
@@ -500,33 +576,49 @@ func _update_recipe_detail() -> void:
 	var n := int(r.get("n", 1))
 	_rd_name.text = it.label + (" ×%d" % n if n > 1 else "")
 	var st: String = r.get("station", "hand")
-	_rd_station.text = "Hand crafted" if st == "hand" else ("Station: " + Reg.item_label(st) + ("  ✔" if stations.has(st) else "  ✕ not nearby"))
+	_rd_station.text = "Hand crafted (anywhere)" if st == "hand" else ("Station: " + Reg.item_label(st) + ("  ✔ nearby" if stations.has(st) else "  ✕ place & stand near it"))
 	_rd_desc.text = _describe(it)[1]
+	var missing_parts := []
 	for k in r.in:
 		var need := int(r.in[k])
 		var have := player.inv.count(k)
+		if have < need:
+			missing_parts.append("%d more %s" % [need - have, Reg.item_label(k)])
 		var row := HBoxContainer.new()
 		var ic := TextureRect.new()
 		ic.texture = Reg.icon(k)
-		ic.custom_minimum_size = Vector2(36, 36)
+		ic.custom_minimum_size = Vector2(32, 32)
 		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		ic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		row.add_child(ic)
-		var l := TF.label(Reg.item_label(k), 17)
+		var l := TF.label(Reg.item_label(k), 16)
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(l)
-		row.add_child(TF.label("%d / %d" % [have, need], 17, TF.GREEN if have >= need else TF.RED))
+		row.add_child(TF.label("%d / %d" % [have, need], 16, TF.GREEN if have >= need else TF.RED))
 		_rd_ing.add_child(row)
 	var ok := _station_ok(r)
-	_rd_craft.disabled = not (ok and player.inv.can_craft(r))
+	var can_make := ok and player.inv.can_craft(r)
+	_rd_craft.disabled = not can_make
+	if not ok:
+		_rd_hint.text = "Needs %s nearby — craft & place one, or tap USE on it." % Reg.item_label(st)
+		_rd_hint.add_theme_color_override("font_color", TF.AMBER)
+	elif not missing_parts.is_empty():
+		_rd_hint.text = "Need: " + ", ".join(missing_parts)
+		_rd_hint.add_theme_color_override("font_color", TF.RED)
+	elif player.inv.free_space_for(r.out) < n:
+		_rd_hint.text = "Inventory full — free a slot in Inventory first."
+		_rd_hint.add_theme_color_override("font_color", TF.RED)
+	else:
+		_rd_hint.text = "✔ Ready! Tap CRAFT below."
+		_rd_hint.add_theme_color_override("font_color", TF.GREEN)
 	var five := ok
 	for k in r.in:
 		if player.inv.count(k) < int(r.in[k]) * 5:
 			five = false
 	_rd_craft5.disabled = not five
 	_rd_pin.disabled = false
-	var pinned: bool = Game.pinned_recipe == r.out
-	_rd_pin.text = "UNPIN" if pinned else "PIN HUD"
+	var pinned: bool = Game.pinned_recipe == String(r.out)
+	_rd_pin.text = "UNPIN" if pinned else "PIN"
 
 
 func _toggle_pin() -> void:
@@ -553,6 +645,7 @@ func _craft(times: int) -> void:
 		if Game.pinned_recipe == r.out:
 			Game.pinned_recipe = ""
 		Game.notify_crafted(r.out, int(r.get("n", 1)) * made)
+		_refresh_recipes()
 		UiAnim.flash(_rd_icon, Color(0.6, 2.0, 1.0))
 		UiAnim.bounce(_rd_icon, 1.25)
 
@@ -995,7 +1088,7 @@ func _refresh_quests() -> void:
 
 # ---------------------------------------------------------------- open/close
 
-func open(p: Player, st: Array, q: Quests = null, evo: Evolution = null) -> void:
+func open(p: Player, st: Array, q: Quests = null, evo: Evolution = null, start_tab := -1) -> void:
 	player = p
 	quests = q
 	evolution = evo
@@ -1006,10 +1099,12 @@ func open(p: Player, st: Array, q: Quests = null, evo: Evolution = null) -> void
 	var names := []
 	for s in stations:
 		names.append(Reg.item_label(s))
-	_station_lbl.text = "Stations in range: " + (", ".join(names) if not names.is_empty() else "none — hand recipes only")
+	_station_lbl.text = "Stations in range: " + (", ".join(names) if not names.is_empty() else "none — hand recipes only (craft & place a Fabricator)")
 	visible = true
 	_layout()
-	_set_tab(_tab, true)
+	var target_tab := start_tab if start_tab >= 0 else _tab
+	_refresh_recipes()
+	_set_tab(target_tab, true)
 	UiAnim.pop_in(_panel, 0.0, 0.92)
 
 
