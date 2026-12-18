@@ -119,7 +119,7 @@ More in [docs/GAMEPLAY.md](docs/GAMEPLAY.md).
    (or run `python tools/fetch_android_templates.py 4.7.2` to fetch only the Android parts).
 2. Configure the Android SDK and a debug keystore in Godot's editor settings (or the
    `GODOT_ANDROID_KEYSTORE_DEBUG_*` environment variables).
-3. `godot --headless --path . --export-debug "Android" build/PlanetCraft-debug.apk`
+3. `godot --headless --path . --export-debug "Android Debug" build/PlanetCraft-debug.apk`
 
 Full steps, tests and CI details: [docs/BUILDING.md](docs/BUILDING.md).
 

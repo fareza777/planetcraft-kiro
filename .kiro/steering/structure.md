@@ -2,7 +2,7 @@
 
 ```
 project.godot            Godot project config (GL Compatibility, landscape)
-export_presets.cfg       Android export preset (no secrets; keystore comes from env/editor settings)
+export_presets.cfg       Android AAB (Play) + Android Debug APK presets (no secrets; keystore from env/editor settings)
 data/                    JSON content: tiles, blocks, items, recipes, planets, creatures, quests
 scenes/                  Minimal .tscn files; most nodes are built in code
 scripts/autoload/        Reg (registry.gd), Game (game.gd)
