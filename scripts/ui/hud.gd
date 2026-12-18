@@ -371,9 +371,19 @@ func _draw_waypoint() -> void:
 	if cam == null:
 		return
 	var behind := cam.is_position_behind(wp)
-	var sp := cam.unproject_position(wp)
+	if size.x < 4.0 or size.y < 4.0:
+		return
+	var sp: Vector2
 	if behind:
-		sp = size - sp
+		# Points behind the camera unproject to a degenerate value (divide by zero),
+		# so aim the arrow at the screen edge from camera space instead.
+		var local := cam.global_transform.affine_inverse() * wp
+		var dir := Vector2(local.x, -local.y)
+		if dir.length_squared() < 0.0001:
+			dir = Vector2(0, -1)
+		sp = size * 0.5 + dir.normalized() * size.length()
+	else:
+		sp = cam.unproject_position(wp)
 	var m := 60.0
 	var on := sp.x > m and sp.x < size.x - m and sp.y > m and sp.y < size.y - m and not behind
 	var c := size * 0.5

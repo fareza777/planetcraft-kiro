@@ -66,13 +66,26 @@ func _ready() -> void:
 	_fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_fade)
+	_begin_deferred()
+
+
+func _begin_deferred() -> void:
+	# Wait 2 frames so the Android OpenGL surface & audio context finish attaching before
+	# decoding Ogg Theora video streams.
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if not is_inside_tree() or _done:
+		return
 	for path in CLIPS:
+		if not ResourceLoader.exists(path):
+			continue
 		var s := load(path)
 		if s is VideoStream:
 			_streams.append(s)
 	if _streams.is_empty():
 		_done = true
 		finished.emit.call_deferred()
+		queue_free.call_deferred()
 		return
 	_started = Time.get_ticks_msec() / 1000.0
 	_play(0)
@@ -81,6 +94,20 @@ func _ready() -> void:
 	var hw := _hint.create_tween()
 	hw.tween_interval(1.6)
 	hw.tween_property(_hint, "modulate:a", 1.0, 0.4)
+
+
+func _exit_tree() -> void:
+	if _player != null:
+		_player.stop()
+
+
+func _notification(what: int) -> void:
+	if _player == null or _done:
+		return
+	if what == NOTIFICATION_APPLICATION_PAUSED:
+		_player.paused = true
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		_player.paused = false
 
 
 func _play(i: int) -> void:

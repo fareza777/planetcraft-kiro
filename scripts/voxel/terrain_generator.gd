@@ -40,8 +40,8 @@ const PLANT_KIND := 4
 
 
 func _init(p: Dictionary, world_seed: int) -> void:
-	kinds = Reg.kind
-	planet = p
+	kinds = Reg.kind.duplicate()
+	planet = p.duplicate(true)
 	seed = world_seed ^ hash(p.id)
 	ptype = p.get("type", "terrain")
 	sea = int(p.get("sea_level", 0))

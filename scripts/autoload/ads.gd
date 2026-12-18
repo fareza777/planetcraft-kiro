@@ -58,11 +58,22 @@ func start() -> void:
 	_started = true
 	if not available or Game.remove_ads():
 		return
+	_start_deferred()
+
+
+func _start_deferred() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if _disabled or Game.remove_ads():
+		return
 	_request_consent()
 
 
 func _request_consent() -> void:
 	if _consent_done:
+		return
+	if UserMessagingPlatform.consent_information == null:
+		_init_sdk()
 		return
 	var params := ConsentRequestParameters.new()
 	UserMessagingPlatform.consent_information.update(

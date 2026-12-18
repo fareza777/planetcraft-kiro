@@ -24,6 +24,13 @@ class Column:
 	var dirty := {}
 
 
+class TaskBox:
+	## Isolated result container written exclusively by the worker thread and read on
+	## the main thread only after WorkerThreadPool.wait_for_task_completion() returns.
+	var out
+	var dt := 0.0
+
+
 var gen: Gen
 var planet: Dictionary
 var chunks: Dictionary = {}
@@ -46,14 +53,14 @@ var _solid: PackedByteArray
 var _shapes: PackedByteArray
 
 var _gen_pending: Dictionary = {}
-var _res_gen: Array = []
-var _res_mesh: Array = []
-var _mutex := Mutex.new()
-var _task_ids: Array = []
+var _gen_pool: Array = []
+var _tasks: Array = []          # [{id, kind, key, version, box, gen}]
+var _ready_meshes: Array = []
 var _active := 0
 var _center := Vector2i(1 << 30, 1 << 30)
 var _want: Array = []
 var _closing := false
+var _paused := false
 var stats := {"gen": 0, "mesh": 0, "gen_ms": 0.0, "mesh_ms": 0.0}
 
 
@@ -61,14 +68,20 @@ func setup(p: Dictionary, world_seed: int, saved_mods: Dictionary) -> void:
 	planet = p
 	gen = Gen.new(p, world_seed)
 	mods = saved_mods
-	_kinds = Reg.kind
-	_tiles = Reg.face_tiles
-	_emis = Reg.emissive
-	_lightr = Reg.light_radius
-	_solid = Reg.solid
-	_shapes = Reg.shape
+	_kinds = Reg.kind.duplicate()
+	_tiles = Reg.face_tiles.duplicate()
+	_emis = Reg.emissive.duplicate()
+	_lightr = Reg.light_radius.duplicate()
+	_solid = Reg.solid.duplicate()
+	_shapes = Reg.shape.duplicate()
 	var cores := OS.get_processor_count()
-	max_tasks = clampi(cores - 2, 2, 6)
+	# Cap workers on mobile to avoid thread contention & memory spikes on 8-core Android phones.
+	# Each worker gets its own Gen instance (own FastNoiseLite/Dictionaries) so zero mutable
+	# objects or mutexes are shared across threads.
+	max_tasks = 2 if OS.has_feature("mobile") else clampi(cores - 2, 2, 4)
+	_gen_pool.clear()
+	for _i in max_tasks:
+		_gen_pool.append(Gen.new(p, world_seed))
 	mat_opaque = _mat("res://shaders/voxel_opaque.gdshader")
 	mat_cutout = _mat("res://shaders/voxel_cutout.gdshader")
 	mat_fluid = _mat("res://shaders/voxel_fluid.gdshader")
@@ -85,29 +98,49 @@ func materials() -> Array:
 	return [mat_opaque, mat_cutout, mat_fluid]
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED:
+		_paused = true
+		_drain_tasks()
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		_paused = false
+	elif what == NOTIFICATION_PREDELETE:
+		shutdown()
+
+
 func _exit_tree() -> void:
 	shutdown()
 
 
+func _drain_tasks() -> void:
+	for rec in _tasks:
+		WorkerThreadPool.wait_for_task_completion(int(rec.id))
+	_collect_finished(true)
+
+
 func shutdown() -> void:
+	if _closing and _tasks.is_empty():
+		return
 	_closing = true
-	for id in _task_ids:
-		WorkerThreadPool.wait_for_task_completion(id)
-	_task_ids.clear()
+	for rec in _tasks:
+		WorkerThreadPool.wait_for_task_completion(int(rec.id))
+	_tasks.clear()
+	_ready_meshes.clear()
+	_gen_pending.clear()
+	_active = 0
 
 
 # ------------------------------------------------------------------ streaming
 
 func _process(_dt: float) -> void:
-	if gen == null or _closing:
+	if gen == null or _closing or _paused:
 		return
-	_prune_tasks()
 	var c := Vector2i(floori(focus.x / CS), floori(focus.z / CS))
 	if c != _center:
 		_center = c
 		_rebuild_want()
 		_unload_far()
-	_collect()
+	_collect_finished(false)
 	_schedule()
 
 
@@ -132,16 +165,6 @@ func _unload_far() -> void:
 					m.queue_free()
 			chunks.erase(key)
 			lights_dirty = true
-
-
-func _prune_tasks() -> void:
-	var keep := []
-	for id in _task_ids:
-		if WorkerThreadPool.is_task_completed(id):
-			WorkerThreadPool.wait_for_task_completion(id)
-		else:
-			keep.append(id)
-	_task_ids = keep
 
 
 func _neighbors_ready(key: Vector2i) -> bool:
@@ -172,13 +195,16 @@ func _schedule() -> void:
 		if col != null and not col.meshed and not col.meshing and _in_radius(key) and _neighbors_ready(key):
 			_start_mesh(col, PackedInt32Array([0, 1, 2, 3, 4, 5, 6, 7]))
 	for key in _want:
-		if _active >= max_tasks:
+		if _active >= max_tasks or _gen_pool.is_empty():
 			return
 		if not chunks.has(key) and not _gen_pending.has(key):
 			_gen_pending[key] = true
 			var m: Dictionary = mods.get(key, {}).duplicate()
+			var worker_gen: Gen = _gen_pool.pop_back()
+			var box := TaskBox.new()
 			_active += 1
-			_task_ids.append(WorkerThreadPool.add_task(_task_gen.bind(key, m), false, "gen"))
+			var tid := WorkerThreadPool.add_task(_task_gen.bind(box, key, m, worker_gen), false, "gen")
+			_tasks.append({"id": tid, "kind": "gen", "key": key, "box": box, "gen": worker_gen})
 
 
 func _start_mesh(col: Column, sections: PackedInt32Array) -> void:
@@ -189,7 +215,9 @@ func _start_mesh(col: Column, sections: PackedInt32Array) -> void:
 	for dz in range(-1, 2):
 		for dx in range(-1, 2):
 			var n: Column = chunks[col.key + Vector2i(dx, dz)]
-			cols.append(n.blocks)
+			# Duplicate each column's byte array so main-thread set_block() can never race
+			# with a worker thread reading PackedByteArray CowData.
+			cols.append(n.blocks.duplicate())
 			if dx == 0 and dz == 0:
 				continue
 			for s in SECT:
@@ -197,62 +225,68 @@ func _start_mesh(col: Column, sections: PackedInt32Array) -> void:
 					var lp := Vector4(l.x + dx * CS + 1, l.y, l.z + dz * CS + 1, minf(15.0, floorf(l.w) + 3.0))
 					if lp.x > -15 and lp.x < 33 and lp.z > -15 and lp.z < 33:
 						ext.append(lp)
+	var box := TaskBox.new()
 	_active += 1
-	_task_ids.append(WorkerThreadPool.add_task(_task_mesh.bind(col.key, col.version, cols, sections, ext), sections.size() < 8, "mesh"))
+	var tid := WorkerThreadPool.add_task(_task_mesh.bind(box, cols, sections, ext, _kinds.duplicate(), _tiles.duplicate(), _emis.duplicate(), _lightr.duplicate(), _shapes.duplicate()), sections.size() < 8, "mesh")
+	_tasks.append({"id": tid, "kind": "mesh", "key": col.key, "version": col.version, "box": box})
 
 
-func _task_gen(key: Vector2i, m: Dictionary) -> void:
+static func _task_gen(box: TaskBox, key: Vector2i, m: Dictionary, worker_gen: Gen) -> void:
 	var t0 := Time.get_ticks_usec()
-	var b := gen.generate_chunk(key.x, key.y, m)
-	var dt := (Time.get_ticks_usec() - t0) / 1000.0
-	_mutex.lock()
-	_res_gen.append([key, b, dt])
-	_mutex.unlock()
+	box.out = worker_gen.generate_chunk(key.x, key.y, m)
+	box.dt = (Time.get_ticks_usec() - t0) / 1000.0
 
 
-func _task_mesh(key: Vector2i, version: int, cols: Array, sections: PackedInt32Array, ext: Array) -> void:
+static func _task_mesh(box: TaskBox, cols: Array, sections: PackedInt32Array, ext: Array, kinds: PackedByteArray, tiles: PackedInt32Array, emis: PackedByteArray, lightr: PackedFloat32Array, shapes: PackedByteArray) -> void:
 	var t0 := Time.get_ticks_usec()
 	var pd := Mesher.pad(cols)
-	var res := Mesher.mesh_sections(pd, sections, _kinds, _tiles, _emis, _lightr, ext, _shapes)
-	var dt := (Time.get_ticks_usec() - t0) / 1000.0
-	_mutex.lock()
-	_res_mesh.append([key, version, res, dt])
-	_mutex.unlock()
+	box.out = Mesher.mesh_sections(pd, sections, kinds, tiles, emis, lightr, ext, shapes)
+	box.dt = (Time.get_ticks_usec() - t0) / 1000.0
 
 
-func _collect() -> void:
-	_mutex.lock()
-	var gens := _res_gen
-	_res_gen = []
-	var meshes := []
-	var n := mini(_res_mesh.size(), mesh_budget)
+func _collect_finished(all_done: bool) -> void:
+	var keep := []
+	for rec in _tasks:
+		var id: int = rec.id
+		if all_done or WorkerThreadPool.is_task_completed(id):
+			if not all_done:
+				WorkerThreadPool.wait_for_task_completion(id)
+			_active -= 1
+			var box: TaskBox = rec.box
+			if rec.kind == "gen":
+				_gen_pool.append(rec.gen)
+				var key: Vector2i = rec.key
+				_gen_pending.erase(key)
+				stats.gen += 1
+				stats.gen_ms += box.dt
+				if _closing or (key - _center).length_squared() > (radius + 3) * (radius + 3):
+					continue
+				var col := Column.new()
+				col.key = key
+				col.blocks = box.out
+				chunks[key] = col
+			else:
+				stats.mesh += 1
+				stats.mesh_ms += box.dt
+				if not _closing:
+					_ready_meshes.append({"key": rec.key, "out": box.out})
+		else:
+			keep.append(rec)
+	_tasks = keep
+	if _closing:
+		_ready_meshes.clear()
+		return
+	var n := mini(_ready_meshes.size(), mesh_budget)
 	for i in n:
-		meshes.append(_res_mesh[i])
-	_res_mesh = _res_mesh.slice(n)
-	_mutex.unlock()
-	for r in gens:
-		_active -= 1
-		var key: Vector2i = r[0]
-		_gen_pending.erase(key)
-		stats.gen += 1
-		stats.gen_ms += r[2]
-		if (key - _center).length_squared() > (radius + 3) * (radius + 3):
-			continue
-		var col := Column.new()
-		col.key = key
-		col.blocks = r[1]
-		chunks[key] = col
-	for r in meshes:
-		_active -= 1
-		stats.mesh += 1
-		stats.mesh_ms += r[3]
-		var col: Column = chunks.get(r[0])
+		var rec: Dictionary = _ready_meshes[i]
+		var col: Column = chunks.get(rec.key)
 		if col == null:
 			continue
 		col.meshing = false
 		col.meshed = true
-		for sec in r[2]:
+		for sec in rec.out:
 			_apply_section(col, sec)
+	_ready_meshes = _ready_meshes.slice(n)
 
 
 func _apply_section(col: Column, sec: Dictionary) -> void:
@@ -292,7 +326,7 @@ func _apply_section(col: Column, sec: Dictionary) -> void:
 
 
 func pending_work() -> int:
-	return _active + _res_mesh.size()
+	return _active + _ready_meshes.size()
 
 
 func loaded_ratio() -> float:

@@ -31,6 +31,16 @@ func _ready() -> void:
 	if args.has("splashtest"):
 		_splash_shots()
 		return
+	if not args.has("autotest") and not args.has("creaturetest") and OS.has_feature("web"):
+		# Web landing: skip intro, title menu and field guide, and drop the player straight
+		# into the world. The portal rejects games that ask for clicks before gameplay.
+		if Game.has_save():
+			Game.load_meta()
+			_start("continue")
+		else:
+			Game.start_new(randi() % 1000000)
+			_start("new")
+		return
 	if not args.has("autotest") and not args.has("creaturetest"):
 		var intro := Intro.new()
 		add_child(intro)
@@ -53,21 +63,27 @@ func _ready() -> void:
 func show_menu() -> void:
 	_end_session()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	CG.gameplay_stop()
 	menu = MainMenu.new()
 	add_child(menu)
 	menu.start_game.connect(_on_start)
+	CG.loading_stop()
 
 
 func _end_session() -> void:
-	if session != null:
-		session.world.shutdown()
+	if session != null and is_instance_valid(session):
+		if session.world != null:
+			session.world.shutdown()
 		session.queue_free()
 		session = null
 
 
 func _on_start(new_game: bool) -> void:
-	menu.queue_free()
-	menu = null
+	if menu != null and is_instance_valid(menu):
+		if menu.world != null:
+			menu.world.shutdown()
+		menu.queue_free()
+		menu = null
 	_start("new" if new_game else "continue")
 
 

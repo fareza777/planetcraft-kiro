@@ -69,7 +69,8 @@ var _buy_btn: Button
 func _ready() -> void:
 	var p: Dictionary = Reg.planets["verdania"]
 	world = VoxelWorld.new()
-	world.radius = 4 if OS.has_feature("mobile") else 5
+	# Web builds mesh on the main thread, so the menu backdrop keeps a tiny radius there.
+	world.radius = 2 if OS.has_feature("web") else (4 if OS.has_feature("mobile") else 5)
 	add_child(world)
 	world.setup(p, 20261031, {})
 	world.focus = _center
