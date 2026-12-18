@@ -86,11 +86,18 @@ godot --path . -- splashtest
 # cinematic intro + F7 brand OGV rebuild (needs ffmpeg with libtheora/libvorbis, edge-tts, fontTools)
 python tools/build_intro.py
 
-# Android APK (Gradle, ads + billing)
-godot --headless --path . --export-debug "Android" build/PlanetCraft-store-debug.apk
+# Android APK for device tests / CI sideload (preset "Android Debug")
+godot --headless --path . --export-debug "Android Debug" build/PlanetCraft-debug.apk
 ```
 Gradle debug APKs are large (~140 MB) because the debug Godot template carries symbols. For a Play
 release use a release build/AAB; the intro OGV adds ~8.6 MB, the ads/billing SDKs a few MB.
+
+`export_presets.cfg` has two Android presets:
+
+| Preset | Format (`gradle_build/export_format`) | Use |
+|---|---|---|
+| **Android** | AAB (`1`) | Play Store release |
+| **Android Debug** | APK (`0`) | Sideload / CI artifact |
 
 ## Release builds
 Create your own keystore and supply it through Godot's environment variables. Never commit it:
@@ -98,9 +105,8 @@ Create your own keystore and supply it through Godot's environment variables. Ne
 GODOT_ANDROID_KEYSTORE_RELEASE_PATH=/path/to/release.jks
 GODOT_ANDROID_KEYSTORE_RELEASE_USER=alias
 GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=...
-godot --headless --path . --export-release "Android" build/PlanetCraft.aab
+godot --headless --path . --export-release "Android" build/VoxelExpanse.aab
 ```
-Set `gradle_build/export_format=1` in `export_presets.cfg` for an AAB (0 = APK for device tests).
 
 ## Device testing
 `tools/device.ps1` (Windows PowerShell) wraps adb for screenshots and log reading:
@@ -117,7 +123,7 @@ Ad logs are tagged `GoogleMobileAdsNetwork`, `UserMessagingPlatform` and `godot`
 2. generates a throwaway debug keystore and editor settings,
 3. installs the Gradle build template and the AdMob Android binaries, writes `.build_version`,
 4. imports the project, runs the headless suite,
-5. exports the Gradle debug APK and uploads it as an artifact,
+5. exports the Gradle debug APK from the **Android Debug** preset and uploads it as `PlanetCraft-debug-apk`,
 6. on a `v*` tag, attaches the APK to a GitHub Release.
 
 The CI APK uses Google test ads unless the four IDs in `project.godot` are replaced.
